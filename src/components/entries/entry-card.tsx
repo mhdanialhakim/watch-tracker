@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { STATUS_LABELS, type WatchStatus } from "@/lib/entries/status";
 import { cn } from "@/lib/utils";
+import { dashboardHref } from "@/lib/validation/dashboard-filters";
 
 import { EpisodeButton } from "./episode-button";
 
@@ -15,8 +16,11 @@ export type EntryCardData = {
   current_episode: number;
   total_episodes: number | null;
   is_favorite: boolean;
+  tags: string[];
   category: { name: string } | null;
 };
+
+const MAX_TAGS_ON_CARD = 3;
 
 // Lime for "watching" (the thing you act on), navy for completed, quiet tints for the rest.
 // Lime is only ever a background with navy text (see CLAUDE.md).
@@ -49,6 +53,19 @@ export function EntryCard({ entry }: { entry: EntryCardData }) {
           </Badge>
           <span>{entry.category?.name ?? "Uncategorized"}</span>
           {entry.season !== null && <span>· Season {entry.season}</span>}
+          {entry.tags.slice(0, MAX_TAGS_ON_CARD).map((tag) => (
+            // Each tag links to the dashboard filtered by it (the URL builder encodes it safely).
+            <Link
+              key={tag}
+              href={dashboardHref({ tag })}
+              className="rounded-full px-1.5 hover:bg-muted hover:text-foreground"
+            >
+              #{tag}
+            </Link>
+          ))}
+          {entry.tags.length > MAX_TAGS_ON_CARD && (
+            <span>+{entry.tags.length - MAX_TAGS_ON_CARD}</span>
+          )}
         </div>
       </div>
 

@@ -1,18 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { z } from "zod";
 
+import { DashboardFilters } from "@/components/entries/dashboard-filters";
 import { EntryCard, type EntryCardData } from "@/components/entries/entry-card";
 import { buttonVariants } from "@/components/ui/button";
-import { ENTRY_CARD_COLUMNS, requirePageUser } from "@/lib/entries/queries";
-import { STATUS_LABELS, WATCH_STATUSES, type WatchStatus } from "@/lib/entries/status";
-import { cn } from "@/lib/utils";
+import { ENTRY_CARD_COLUMNS, getCategoryOptions, requirePageUser } from "@/lib/entries/queries";
+import {
+  escapeLike,
+  hasActiveFilters,
+  parseDashboardFilters,
+  type DashboardFilters as Filters,
+} from "@/lib/validation/dashboard-filters";
 
 export const metadata: Metadata = { title: "Dashboard · Watch Tracker" };
 
-// Static shell (the heading) + everything per-user inside <Suspense>. `searchParams` is a Promise
-// that only exists at request time, so it's awaited inside the boundary too (Cache Components rule).
+// Static shell (the heading) + everything per-user inside <Suspense>. `searchParams` only exists
+// at request time, so it's awaited inside the boundary (Cache Components rule).
 export default function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
   return (
     <>
@@ -24,44 +28,76 @@ export default function DashboardPage({ searchParams }: PageProps<"/dashboard">)
   );
 }
 
-// ?status=... is user-controlled: anything that isn't a real status is ignored, not passed to SQL.
-const statusFilterSchema = z.enum(WATCH_STATUSES).optional().catch(undefined);
+type Supabase = Awaited<ReturnType<typeof requirePageUser>>["supabase"];
+
+/** The filtered + sorted list. No user_id filter anywhere: RLS returns only your rows. */
+function buildEntriesQuery(supabase: Supabase, f: Filters) {
+  let query = supabase.from("watch_entries").select(ENTRY_CARD_COLUMNS);
+
+  if (f.q) query = query.ilike("title", `%${escapeLike(f.q)}%`); // case-insensitive "contains"
+  if (f.status) query = query.eq("status", f.status);
+  if (f.category) query = query.eq("category_id", f.category);
+  if (f.fav) query = query.eq("is_favorite", true);
+  if (f.tag) query = query.contains("tags", [f.tag]); // tags array includes this tag
+
+  switch (f.sort) {
+    case "title":
+      query = query.order("title", { ascending: true });
+      break;
+    case "rating":
+      query = query.order("rating", { ascending: false, nullsFirst: false }); // unrated last
+      break;
+    case "added":
+      query = query.order("created_at", { ascending: false });
+      break;
+    default:
+      query = query.order("updated_at", { ascending: false });
+  }
+  // Tie-breaker, so entries with equal values keep a stable order between reloads.
+  return query.order("id", { ascending: true });
+}
 
 async function DashboardContent({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const statusFilter = statusFilterSchema.parse((await searchParams).status);
+  const filters = parseDashboardFilters(await searchParams);
+  const filtering = hasActiveFilters(filters);
   const { supabase } = await requirePageUser(); // defense in depth, on top of the proxy
 
-  let allQuery = supabase
-    .from("watch_entries")
-    .select(ENTRY_CARD_COLUMNS)
-    .order("updated_at", { ascending: false });
-  if (statusFilter) allQuery = allQuery.eq("status", statusFilter);
-
-  // Two independent queries, run in parallel. No user_id filter: RLS returns only your rows.
-  const [continueResult, allResult] = await Promise.all([
-    supabase
-      .from("watch_entries")
-      .select(ENTRY_CARD_COLUMNS)
-      .eq("status", "watching")
-      .order("updated_at", { ascending: false })
-      .limit(6),
-    allQuery,
+  // Independent queries, run in parallel.
+  const [entriesResult, continueResult, tagsResult, categories] = await Promise.all([
+    buildEntriesQuery(supabase, filters),
+    // "Continue watching" only when you're not searching/filtering.
+    filtering
+      ? Promise.resolve({ data: [] as EntryCardData[], error: null })
+      : supabase
+          .from("watch_entries")
+          .select(ENTRY_CARD_COLUMNS)
+          .eq("status", "watching")
+          .order("updated_at", { ascending: false })
+          .limit(6),
+    // Every tag you've used, for the tag dropdown. Cheap at personal scale.
+    supabase.from("watch_entries").select("tags"),
+    getCategoryOptions(supabase),
   ]);
 
-  if (continueResult.error || allResult.error) {
-    console.error("[db] DashboardContent:", continueResult.error ?? allResult.error);
+  // Checking each result separately lets TypeScript know `data` is non-null afterwards.
+  if (entriesResult.error || continueResult.error || tagsResult.error) {
+    console.error(
+      "[db] DashboardContent:",
+      entriesResult.error ?? continueResult.error ?? tagsResult.error,
+    );
     throw new Error("Could not load your entries."); // -> (app)/error.tsx
   }
 
+  const entries: EntryCardData[] = entriesResult.data;
   const continueWatching: EntryCardData[] = continueResult.data;
-  const entries: EntryCardData[] = allResult.data;
+  const tags = uniqueTags(tagsResult.data.map((row) => row.tags));
 
-  // Empty state: no entries at all (and no filter applied).
-  if (!statusFilter && entries.length === 0) {
+  // Empty state: nothing tracked at all.
+  if (!filtering && entries.length === 0) {
     return (
       <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed bg-card p-12 text-center">
         <h2 className="text-lg font-medium">Nothing tracked yet</h2>
@@ -91,59 +127,51 @@ async function DashboardContent({
       )}
 
       <section className="flex flex-col gap-3" aria-labelledby="all-heading">
-        <h2 id="all-heading" className="text-lg font-medium">
-          All entries
-        </h2>
-        <StatusFilter active={statusFilter} />
-        {entries.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No entries with status &ldquo;{statusFilter && STATUS_LABELS[statusFilter]}&rdquo;.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {entries.map((entry) => (
-              <EntryCard key={entry.id} entry={entry} />
-            ))}
-          </ul>
-        )}
+        <div className="flex items-baseline justify-between">
+          <h2 id="all-heading" className="text-lg font-medium">
+            {filtering ? "Results" : "All entries"}
+          </h2>
+          <span className="text-sm text-muted-foreground" aria-live="polite">
+            {entries.length} {entries.length === 1 ? "entry" : "entries"}
+          </span>
+        </div>
+
+        <DashboardFilters filters={filters} categories={categories} tags={tags}>
+          {entries.length === 0 ? (
+            // Empty state for a search/filter with no matches.
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center">
+              <p className="text-muted-foreground">No entries match these filters.</p>
+              <Link href="/dashboard" className={buttonVariants({ variant: "outline" })}>
+                Clear filters
+              </Link>
+            </div>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {entries.map((entry) => (
+                <EntryCard key={entry.id} entry={entry} />
+              ))}
+            </ul>
+          )}
+        </DashboardFilters>
       </section>
     </div>
   );
 }
 
-/** Plain links, so the filter lives in the URL: shareable, bookmarkable, back button works. */
-function StatusFilter({ active }: { active?: WatchStatus }) {
-  const options: { label: string; href: string; isActive: boolean }[] = [
-    { label: "All", href: "/dashboard", isActive: !active },
-    ...WATCH_STATUSES.map((status) => ({
-      label: STATUS_LABELS[status],
-      href: `/dashboard?status=${status}`,
-      isActive: active === status,
-    })),
-  ];
-
-  return (
-    <nav aria-label="Filter by status" className="flex flex-wrap gap-2">
-      {options.map((option) => (
-        <Link
-          key={option.href}
-          href={option.href}
-          aria-current={option.isActive ? "page" : undefined}
-          className={cn(
-            buttonVariants({ variant: option.isActive ? "default" : "outline", size: "sm" }),
-          )}
-        >
-          {option.label}
-        </Link>
-      ))}
-    </nav>
-  );
+/** All tags across entries, de-duplicated case-insensitively, sorted A–Z. */
+function uniqueTags(tagLists: string[][]) {
+  const byKey = new Map<string, string>();
+  for (const tag of tagLists.flat()) {
+    const key = tag.toLowerCase();
+    if (!byKey.has(key)) byKey.set(key, tag);
+  }
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b));
 }
 
 function DashboardSkeleton() {
   return (
     <div className="flex animate-pulse flex-col gap-3" aria-busy="true" aria-label="Loading">
-      <div className="h-6 w-48 rounded bg-muted" />
+      <div className="h-24 rounded-xl border bg-card" />
       {[0, 1, 2].map((i) => (
         <div key={i} className="h-20 rounded-xl border bg-card" />
       ))}

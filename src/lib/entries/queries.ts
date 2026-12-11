@@ -32,4 +32,4 @@ export async function getCategoryOptions(
 
 /** Columns a dashboard card needs, plus the category name via the composite foreign key. */
 export const ENTRY_CARD_COLUMNS =
-  "id, title, status, season, current_episode, total_episodes, is_favorite, updated_at, category:categories(name)" as const;
+  "id, title, status, season, current_episode, total_episodes, is_favorite, tags, updated_at, category:categories(name)" as const;
