@@ -3,12 +3,53 @@
 // Server Actions run on the server but can be called by anyone, with any data, like a public
 // API endpoint. So each one: 1) checks auth with getUser(), 2) validates input with Zod.
 
+import type { AuthError } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
 import { loginSchema, signupSchema, type AuthFormState } from "@/lib/validation/auth";
+
+const CHECK_EMAIL = "Check your email to confirm your account, then log in.";
+
+/**
+ * Supabase signup errors -> our own messages. Matched by the stable `code`, not the English text.
+ * Everything unknown (including "user_already_exists" / "email_exists", which only appear while
+ * Confirm email is OFF) gets one generic message, so the page never says an email is taken.
+ */
+function signupErrorState(error: AuthError, email: string): AuthFormState {
+  console.error("[auth] signup:", error); // full details for us, never for the browser
+
+  switch (error.code) {
+    case "weak_password":
+      return {
+        fieldErrors: {
+          password: [
+            "Choose a stronger password: at least 8 characters, mixing letters and numbers.",
+          ],
+        },
+        email,
+      };
+    case "over_request_rate_limit":
+    case "over_email_send_rate_limit":
+      return { error: "Too many attempts. Please wait a few minutes and try again.", email };
+    default:
+      return {
+        error: "Couldn't create your account. If you already have one, log in instead.",
+        email,
+      };
+  }
+}
+
+/** Absolute URL of our email-confirmation route, on whichever site the form was submitted from. */
+async function confirmUrl() {
+  // Next.js already rejects Server Action requests whose Origin doesn't match the host (CSRF
+  // protection), and Supabase only honours allow-listed URLs, so this can't point elsewhere.
+  const origin = (await headers()).get("origin") ?? "http://localhost:3000";
+  return new URL("/auth/confirm", origin).toString();
+}
 
 function readCredentials(formData: FormData) {
   return {
@@ -61,18 +102,20 @@ export async function signup(_prev: AuthFormState, formData: FormData): Promise<
     return { fieldErrors: z.flattenError(parsed.error).fieldErrors, email: raw.email };
   }
 
-  const { data, error } = await supabase.auth.signUp(parsed.data);
-  if (error) {
-    return { error: error.message, email: raw.email };
-  }
+  const { data, error } = await supabase.auth.signUp({
+    ...parsed.data,
+    // Where the email link should point: THIS site's /auth/confirm (localhost now, Vercel later).
+    // The email template uses it as {{ .RedirectTo }}. Supabase only accepts it if it matches the
+    // Redirect URLs allow-list in the dashboard; otherwise it falls back to the Site URL.
+    options: { emailRedirectTo: await confirmUrl() },
+  });
+  if (error) return signupErrorState(error, raw.email);
 
-  // With "Confirm email" turned off, signUp logs the user in immediately (session is set).
-  // If confirmation is still on, there's no session yet: tell them to check their inbox.
+  // With "Confirm email" ON there is no session yet. Supabase answers the SAME way for a new
+  // email and for one that's already registered (no error, no session), and so do we: one
+  // message for both, so this page never reveals whether an account exists.
   if (!data.session) {
-    return {
-      message: "Check your email to confirm your account, then log in.",
-      email: raw.email,
-    };
+    return { message: CHECK_EMAIL, email: raw.email };
   }
 
   revalidatePath("/", "layout");

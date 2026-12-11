@@ -2,6 +2,8 @@ import "server-only";
 
 import type { PostgrestError } from "@supabase/supabase-js";
 
+import { LIMIT_MESSAGES } from "@/lib/limits";
+
 // Turns Postgres errors into messages that are safe to show users.
 // Raw errors can reveal table/column/constraint names, so they only go to the server log.
 
@@ -50,6 +52,10 @@ export function toFriendlyDbError(error: PostgrestError, context: string): Frien
   if (constraint && CONSTRAINT_MESSAGES[constraint]) return CONSTRAINT_MESSAGES[constraint];
 
   switch (error.code) {
+    case "WTL01": // our own code: entry limit reached (raised by the watch_entries_limit trigger)
+      return { message: LIMIT_MESSAGES.entries };
+    case "WTL02": // our own code: category limit reached (categories_limit trigger)
+      return { field: "name", message: LIMIT_MESSAGES.categories };
     case "23514": // check_violation (a constraint without a specific message above)
       return { message: "One of the values is out of the allowed range." };
     case "23503": // foreign_key_violation

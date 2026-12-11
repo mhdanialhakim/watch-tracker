@@ -1,5 +1,6 @@
 import "server-only";
 
+import { COVER_LIMIT, LIMIT_MESSAGES } from "@/lib/limits";
 import type { createClient } from "@/lib/supabase/server";
 
 import {
@@ -14,6 +15,8 @@ import {
 // key, so the storage RLS policies apply: you can only write/delete under your own user-id folder.
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+const UPLOAD_FAILED = "Couldn't upload the cover image. Try again, or paste an image URL instead.";
 
 export type ValidCover = { bytes: Uint8Array; type: CoverType };
 
@@ -48,7 +51,7 @@ export async function uploadCover(
   userId: string,
   entryId: string,
   cover: ValidCover,
-): Promise<{ ok: true; path: string; publicUrl: string } | { ok: false }> {
+): Promise<{ ok: true; path: string; publicUrl: string } | { ok: false; error: string }> {
   const path = `${userId}/${entryId}/${crypto.randomUUID()}.${COVER_EXTENSIONS[cover.type]}`;
 
   const { error } = await supabase.storage.from(COVER_BUCKET).upload(path, cover.bytes, {
@@ -58,7 +61,11 @@ export async function uploadCover(
   });
   if (error) {
     console.error("[storage] uploadCover:", error);
-    return { ok: false };
+    // The storage INSERT policy also enforces the per-user file limit, but an RLS failure can't
+    // say WHY it failed. Ask the database for the user's file count to pick the right message.
+    const { data: count, error: countError } = await supabase.rpc("my_cover_count");
+    if (!countError && count >= COVER_LIMIT) return { ok: false, error: LIMIT_MESSAGES.covers };
+    return { ok: false, error: UPLOAD_FAILED };
   }
 
   const { data } = supabase.storage.from(COVER_BUCKET).getPublicUrl(path);

@@ -96,8 +96,6 @@ async function parseCover(formData: FormData, values: EntryFormValues) {
   return { ok: false as const, state };
 }
 
-const UPLOAD_FAILED = "Couldn't upload the cover image. Try again, or paste an image URL instead.";
-
 // ---- Create ----------------------------------------------------------------------------------------
 
 export async function createEntry(
@@ -119,7 +117,7 @@ export async function createEntry(
   let uploadedPath: string | null = null;
   if (coverResult.cover) {
     const upload = await uploadCover(supabase, user.id, entryId, coverResult.cover);
-    if (!upload.ok) return { error: UPLOAD_FAILED, values: form.values };
+    if (!upload.ok) return { error: upload.error, values: form.values };
     uploadedPath = upload.path;
     data.cover_image_url = upload.publicUrl; // an uploaded file wins over a pasted URL
   }
@@ -155,7 +153,7 @@ export async function updateEntry(
   const cover: ValidCover | null = coverResult.cover;
   if (cover) {
     const upload = await uploadCover(supabase, user.id, id, cover);
-    if (!upload.ok) return { error: UPLOAD_FAILED, values: form.values };
+    if (!upload.ok) return { error: upload.error, values: form.values };
     uploadedPath = upload.path;
     changes.cover_image_url = upload.publicUrl;
   }

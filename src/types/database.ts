@@ -121,6 +121,7 @@ export type Database = {
         Args: { p_category_id: string; p_target_category_id: string }
         Returns: number
       }
+      my_cover_count: { Args: Record<PropertyKey, never>; Returns: number }
     }
     Enums: {
       watch_status:

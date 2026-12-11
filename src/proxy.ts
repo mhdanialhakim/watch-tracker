@@ -9,11 +9,14 @@ import { updateSession } from "@/lib/supabase/proxy";
 // DENY BY DEFAULT: every route requires a session unless it is listed below.
 // A new page you forget to list is protected (safe), never accidentally public.
 
-/** Pages anyone can see, logged in or not. */
-const PUBLIC_ROUTES = ["/"];
+/**
+ * Pages anyone can see, logged in or not. Exact paths only, no prefixes.
+ * /auth/confirm: the email link is clicked BEFORE the user has a session.
+ * /auth/error: where a bad or expired email link ends up.
+ */
+const PUBLIC_ROUTES = ["/", "/auth/confirm", "/auth/error"];
 /** Pages only for logged-OUT visitors (logged-in users are sent to /dashboard). */
 const AUTH_PAGES = ["/login", "/signup"];
-// Future auth callbacks (e.g. /auth/confirm for email links) go in PUBLIC_ROUTES.
 
 export async function proxy(request: NextRequest) {
   const { response, isAuthenticated } = await updateSession(request);
