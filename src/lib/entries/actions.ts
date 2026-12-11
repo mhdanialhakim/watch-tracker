@@ -15,6 +15,14 @@ import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import {
+  readCoverFile,
+  removeCoverPath,
+  removeEntryCovers,
+  uploadCover,
+  type ValidCover,
+} from "@/lib/covers/server";
+import { coverPathFromUrl } from "@/lib/covers/shared";
 import { toFriendlyDbError } from "@/lib/db-errors";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -76,6 +84,20 @@ function dbErrorState(
   };
 }
 
+/** Validate the optional uploaded cover (size + real file bytes), or build the error state. */
+async function parseCover(formData: FormData, values: EntryFormValues) {
+  const result = await readCoverFile(formData.get("cover_file"));
+  if (result.ok) return { ok: true as const, cover: result.cover };
+  const state: EntryFormState = {
+    error: "Please fix the highlighted fields.",
+    fieldErrors: { cover_file: [result.error] },
+    values,
+  };
+  return { ok: false as const, state };
+}
+
+const UPLOAD_FAILED = "Couldn't upload the cover image. Try again, or paste an image URL instead.";
+
 // ---- Create ----------------------------------------------------------------------------------------
 
 export async function createEntry(
@@ -86,9 +108,27 @@ export async function createEntry(
 
   const form = parseEntryForm(formData);
   if (!form.ok) return form.state;
+  const coverResult = await parseCover(formData, form.values);
+  if (!coverResult.ok) return coverResult.state;
 
-  const { error } = await supabase.from("watch_entries").insert({ ...form.data, user_id: user.id });
-  if (error) return dbErrorState(error, "createEntry", form.values);
+  // We pick the id ourselves so the cover can be stored under covers/{user}/{this id}/ BEFORE
+  // the row exists. (The id is generated on the server, never taken from the client.)
+  const entryId = crypto.randomUUID();
+  const data = { ...form.data, id: entryId, user_id: user.id };
+
+  let uploadedPath: string | null = null;
+  if (coverResult.cover) {
+    const upload = await uploadCover(supabase, user.id, entryId, coverResult.cover);
+    if (!upload.ok) return { error: UPLOAD_FAILED, values: form.values };
+    uploadedPath = upload.path;
+    data.cover_image_url = upload.publicUrl; // an uploaded file wins over a pasted URL
+  }
+
+  const { error } = await supabase.from("watch_entries").insert(data);
+  if (error) {
+    if (uploadedPath) await removeCoverPath(supabase, uploadedPath); // don't leave an orphan
+    return dbErrorState(error, "createEntry", form.values);
+  }
 
   revalidatePath("/dashboard");
   redirect("/dashboard");
@@ -102,20 +142,46 @@ export async function updateEntry(
   _prev: EntryFormState,
   formData: FormData,
 ): Promise<EntryFormState> {
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
 
   if (!entryIdSchema.safeParse(id).success) return { error: "Entry not found." };
   const form = parseEntryForm(formData);
   if (!form.ok) return form.state;
+  const coverResult = await parseCover(formData, form.values);
+  if (!coverResult.ok) return coverResult.state;
+
+  const changes = { ...form.data };
+  let uploadedPath: string | null = null;
+  const cover: ValidCover | null = coverResult.cover;
+  if (cover) {
+    const upload = await uploadCover(supabase, user.id, id, cover);
+    if (!upload.ok) return { error: UPLOAD_FAILED, values: form.values };
+    uploadedPath = upload.path;
+    changes.cover_image_url = upload.publicUrl;
+  }
+  // No file: cover_image_url is whatever the URL field held. "Remove image" empties it, and
+  // Zod turns "" into null, so the cover is cleared and its old file deleted below.
 
   const { data, error } = await supabase
     .from("watch_entries")
-    .update(form.data)
+    .update(changes)
     .eq("id", id)
     .select("id"); // returns the updated rows, so we can tell "0 rows" apart from success
-  if (error) return dbErrorState(error, "updateEntry", form.values);
-  // 0 rows: deleted in the meantime, or not yours (RLS hides it). Same message either way.
-  if (data.length === 0) return { error: "Entry not found. It may have been deleted." };
+  if (error || data.length === 0) {
+    if (uploadedPath) await removeCoverPath(supabase, uploadedPath); // undo the upload
+    if (error) return dbErrorState(error, "updateEntry", form.values);
+    // 0 rows: deleted in the meantime, or not yours (RLS hides it). Same message either way.
+    return { error: "Entry not found. It may have been deleted." };
+  }
+
+  // The row now points at the right cover, so it's safe to delete the old file(s).
+  // Keeps the current cover if it's one of ours; removes everything else in this entry's folder.
+  await removeEntryCovers(
+    supabase,
+    user.id,
+    id,
+    coverPathFromUrl(changes.cover_image_url) ?? undefined,
+  );
 
   revalidatePath("/dashboard");
   revalidatePath(`/entries/${id}/edit`);
@@ -125,13 +191,16 @@ export async function updateEntry(
 // ---- Delete ----------------------------------------------------------------------------------------
 
 export async function deleteEntry(id: string): Promise<ActionResult> {
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
 
   if (!entryIdSchema.safeParse(id).success) return { ok: false, error: "Entry not found." };
 
   const { data, error } = await supabase.from("watch_entries").delete().eq("id", id).select("id");
   if (error) return { ok: false, error: toFriendlyDbError(error, "deleteEntry").message };
   if (data.length === 0) return { ok: false, error: "Entry not found. It may already be deleted." };
+
+  // Row is gone; now remove its cover file(s). Best effort (failure only leaves an unused file).
+  await removeEntryCovers(supabase, user.id, id);
 
   revalidatePath("/dashboard");
   revalidatePath(`/entries/${id}/edit`);

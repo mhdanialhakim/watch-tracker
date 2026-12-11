@@ -6,6 +6,7 @@ import { STATUS_LABELS, type WatchStatus } from "@/lib/entries/status";
 import { cn } from "@/lib/utils";
 import { dashboardHref } from "@/lib/validation/dashboard-filters";
 
+import { CoverImage } from "./cover-image";
 import { EpisodeButton } from "./episode-button";
 
 export type EntryCardData = {
@@ -17,6 +18,7 @@ export type EntryCardData = {
   total_episodes: number | null;
   is_favorite: boolean;
   tags: string[];
+  cover_image_url: string | null;
   category: { name: string } | null;
 };
 
@@ -37,6 +39,11 @@ const STATUS_STYLES: Record<WatchStatus, string> = {
 export function EntryCard({ entry }: { entry: EntryCardData }) {
   return (
     <li className="flex items-center gap-4 rounded-xl border bg-card p-4">
+      {entry.cover_image_url ? (
+        <CoverImage url={entry.cover_image_url} alt="" width={40} height={60} />
+      ) : (
+        <div className="h-[60px] w-[40px] shrink-0 rounded-md bg-muted" aria-hidden="true" />
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex items-center gap-2">
           {/* User text is rendered as plain text by React (escaped); never dangerouslySetInnerHTML. */}

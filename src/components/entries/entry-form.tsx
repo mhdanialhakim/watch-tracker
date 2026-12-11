@@ -4,7 +4,7 @@
 // useActionState (validation errors + pending state). The Server Action does the real work.
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import type { CategoryOption } from "@/lib/entries/queries";
+
+import { CoverField } from "./cover-field";
 import { STATUS_LABELS, WATCH_STATUSES } from "@/lib/entries/status";
 import {
   ENTRY_LIMITS,
@@ -58,13 +60,14 @@ export function EntryForm({
   detailsOpen = false,
 }: EntryFormProps) {
   const [state, formAction, pending] = useActionState(action, {});
+  const [resizing, setResizing] = useState(false); // cover image still being resized
 
   // After a failed submit, show what the user typed (React resets the form after every action).
   const values = state.values ?? initialValues;
   const errorsFor = (field: EntryField) =>
     state.fieldErrors?.[field]?.map((message) => ({ message }));
   const invalid = (field: EntryField) => Boolean(state.fieldErrors?.[field]);
-  const hasDetailError = DETAIL_FIELDS.some(invalid);
+  const hasDetailError = DETAIL_FIELDS.some(invalid) || Boolean(state.fieldErrors?.cover_file);
 
   return (
     // `key` remounts the form when the echoed values change, so every input picks up its
@@ -217,18 +220,12 @@ export function EntryForm({
               <FieldError errors={errorsFor("platform")} />
             </Field>
 
-            <Field data-invalid={invalid("cover_image_url")}>
-              <FieldLabel htmlFor="cover_image_url">Cover image URL</FieldLabel>
-              <Input
-                id="cover_image_url"
-                name="cover_image_url"
-                type="url"
-                defaultValue={values.cover_image_url}
-                placeholder="https://…"
-                aria-invalid={invalid("cover_image_url")}
-              />
-              <FieldError errors={errorsFor("cover_image_url")} />
-            </Field>
+            <CoverField
+              initialUrl={values.cover_image_url || undefined}
+              fileErrors={state.fieldErrors?.cover_file?.map((message) => ({ message }))}
+              urlErrors={errorsFor("cover_image_url")}
+              onBusyChange={setResizing}
+            />
 
             <Field data-invalid={invalid("tags")} className="sm:col-span-2">
               <FieldLabel htmlFor="tags">Tags</FieldLabel>
@@ -278,8 +275,8 @@ export function EntryForm({
         )}
 
         <div className="flex gap-3">
-          <Button type="submit" variant="highlight" size="lg" disabled={pending}>
-            {pending ? pendingLabel : submitLabel}
+          <Button type="submit" variant="highlight" size="lg" disabled={pending || resizing}>
+            {pending ? pendingLabel : resizing ? "Preparing image…" : submitLabel}
           </Button>
           <Link href="/dashboard" className={buttonVariants({ variant: "ghost", size: "lg" })}>
             Cancel

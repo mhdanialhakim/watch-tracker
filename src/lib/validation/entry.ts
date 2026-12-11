@@ -165,7 +165,8 @@ export type EntryFormValues = Partial<Record<EntryField, string>>;
 
 export type EntryFormState = {
   error?: string;
-  fieldErrors?: Partial<Record<EntryField, string[]>>;
+  /** Per-field errors. "cover_file" is the upload input (checked on the server, not by Zod). */
+  fieldErrors?: Partial<Record<EntryField | "cover_file", string[]>>;
   values?: EntryFormValues;
 };
 
