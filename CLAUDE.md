@@ -23,7 +23,9 @@ I am learning while building. Act as a mentor:
   `src/components/ui/` and are ours to edit. For forms use the `Field` components with
   `useActionState` and Server Actions, not react-hook-form.
 - Supabase (Postgres, Auth, later Storage) via `@supabase/supabase-js` and `@supabase/ssr`.
-  Hosted project, no local Docker. Supabase CLI is a dev dependency (`npx supabase ...`).
+  Hosted project, no local Docker. Supabase CLI v3 is a dev dependency (`npx supabase ...`).
+  In CLI v3, commands target a LOCAL database by default: pass `--remote` to reach the hosted
+  project (e.g. `npx supabase db push --remote`). Config lives in `supabase/config.jsonc`.
 - Zod for validation. Prettier + ESLint for code style. Deploy target: Vercel.
 
 ## Commands
