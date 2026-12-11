@@ -4,7 +4,7 @@
 // useActionState (validation errors + pending state). The Server Action does the real work.
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,6 +12,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { localToday } from "@/lib/dates";
 import type { CategoryOption } from "@/lib/entries/queries";
 
 import { CoverField } from "./cover-field";
@@ -61,6 +62,19 @@ export function EntryForm({
 }: EntryFormProps) {
   const [state, formAction, pending] = useActionState(action, {});
   const [resizing, setResizing] = useState(false); // cover image still being resized
+  const finishDateInput = useRef<HTMLInputElement>(null);
+
+  /**
+   * Switching status to Completed fills an EMPTY finish date with today's local date, so the
+   * entry shows up in "completed this year". It's still editable before saving, and a date the
+   * user already set is never overwritten.
+   */
+  function fillFinishDateOnComplete(event: React.ChangeEvent<HTMLSelectElement>) {
+    const input = finishDateInput.current;
+    if (event.target.value === "completed" && input && input.value === "") {
+      input.value = localToday();
+    }
+  }
 
   // After a failed submit, show what the user typed (React resets the form after every action).
   const values = state.values ?? initialValues;
@@ -123,6 +137,7 @@ export function EntryForm({
                 id="status"
                 name="status"
                 defaultValue={values.status ?? "plan_to_watch"}
+                onChange={fillFinishDateOnComplete}
                 className="w-full"
               >
                 {WATCH_STATUSES.map((status) => (
@@ -199,6 +214,7 @@ export function EntryForm({
             <Field data-invalid={invalid("finish_date")}>
               <FieldLabel htmlFor="finish_date">Finished</FieldLabel>
               <Input
+                ref={finishDateInput}
                 id="finish_date"
                 name="finish_date"
                 type="date"

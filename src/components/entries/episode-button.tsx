@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { localToday } from "@/lib/dates";
 import { incrementEpisode } from "@/lib/entries/actions";
 import type { WatchStatus } from "@/lib/entries/status";
 
@@ -23,13 +24,6 @@ type EpisodeButtonProps = {
   totalEpisodes: number | null;
   status: WatchStatus;
 };
-
-/** Today's date in the USER's time zone, as YYYY-MM-DD. */
-function localToday() {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
 
 export function EpisodeButton({
   id,

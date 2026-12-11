@@ -116,6 +116,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_watch_stats: { Args: Record<PropertyKey, never>; Returns: Json }
       move_entries_and_delete_category: {
         Args: { p_category_id: string; p_target_category_id: string }
         Returns: number

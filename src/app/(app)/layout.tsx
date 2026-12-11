@@ -19,6 +19,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <Link href="/categories" className={buttonVariants({ variant: "ghost" })}>
             Categories
           </Link>
+          <Link href="/stats" className={buttonVariants({ variant: "ghost" })}>
+            Stats
+          </Link>
           <Link href="/entries/new" className={buttonVariants({ variant: "highlight" })}>
             Add entry
           </Link>
