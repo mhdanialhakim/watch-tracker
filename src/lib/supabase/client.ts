@@ -1,5 +1,7 @@
 import { createBrowserClient } from "@supabase/ssr";
 
+import type { Database } from "@/types/database";
+
 import { supabasePublishableKey, supabaseUrl } from "./env";
 
 /**
@@ -8,5 +10,5 @@ import { supabasePublishableKey, supabaseUrl } from "./env";
  * `createBrowserClient` returns the same instance on every call, so calling this often is cheap.
  */
 export function createClient() {
-  return createBrowserClient(supabaseUrl, supabasePublishableKey);
+  return createBrowserClient<Database>(supabaseUrl, supabasePublishableKey);
 }
