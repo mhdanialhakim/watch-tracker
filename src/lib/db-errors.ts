@@ -33,6 +33,11 @@ const CONSTRAINT_MESSAGES: Record<string, FriendlyDbError> = {
   },
   watch_entries_notes_check: { field: "notes", message: "Notes must be at most 2000 characters." },
   watch_entries_tags_check: { field: "tags", message: "At most 20 tags." },
+  categories_name_check: { field: "name", message: "Category names must be 1–50 characters." },
+  categories_user_id_name_ci_key: {
+    field: "name",
+    message: "You already have a category with that name.",
+  },
 };
 
 const GENERIC: FriendlyDbError = { message: "Something went wrong. Please try again." };

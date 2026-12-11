@@ -116,7 +116,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      move_entries_and_delete_category: {
+        Args: { p_category_id: string; p_target_category_id: string }
+        Returns: number
+      }
     }
     Enums: {
       watch_status:

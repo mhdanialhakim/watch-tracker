@@ -18,6 +18,10 @@ I am learning while building. Act as a mentor:
 
 - Next.js 16 (App Router, `src/` dir, import alias `@/*`), TypeScript strict, React 19.
   Cache Components is enabled. Next.js 16 uses `src/proxy.ts` (not `middleware.ts`).
+  Request-time reads (cookies, searchParams, params, Supabase queries) go inside `<Suspense>`.
+  Anything reading the clock/randomness on the server needs `await io()` first (the Supabase
+  server client already does this). Never `"use cache"` per-user data.
+  Check `preview_logs` while LOGGED IN: some prerender errors only appear with a session.
 - Tailwind CSS v4 (config lives in `src/app/globals.css`, there is no `tailwind.config`).
 - shadcn/ui (Base UI primitives, `base-nova` style). Components are copied into
   `src/components/ui/` and are ours to edit. For forms use the `Field` components with

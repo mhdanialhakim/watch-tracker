@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createServerClient } from "@supabase/ssr";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 
 import type { Database } from "@/types/database";
@@ -18,6 +19,12 @@ import { supabasePublishableKey, supabaseUrl } from "./env";
  */
 export async function createClient() {
   const cookieStore = await cookies();
+  // Supabase's auth code reads the clock (Date.now()) to check token expiry. With Cache Components
+  // + Partial Prefetching, cookies() can resolve while Next.js prefetches a page, so that clock read
+  // would happen during a prerender and raise "unstable value Date.now()". io() tells Next.js that
+  // request-time work follows: it suspends during prerendering and resolves instantly at request
+  // time and inside Server Actions.
+  await io();
 
   return createServerClient<Database>(supabaseUrl, supabasePublishableKey, {
     cookies: {
