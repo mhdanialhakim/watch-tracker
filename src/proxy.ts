@@ -5,20 +5,24 @@ import { updateSession } from "@/lib/supabase/proxy";
 // Next.js 16 runs this file before every matched request (it replaced middleware.ts).
 // It 1) keeps the Supabase session fresh and 2) sends visitors to the right place.
 // It is NOT the only auth check: protected pages and Server Actions call getUser() themselves.
+//
+// DENY BY DEFAULT: every route requires a session unless it is listed below.
+// A new page you forget to list is protected (safe), never accidentally public.
 
-const PROTECTED_PREFIXES = ["/dashboard"];
+/** Pages anyone can see, logged in or not. */
+const PUBLIC_ROUTES = ["/"];
+/** Pages only for logged-OUT visitors (logged-in users are sent to /dashboard). */
 const AUTH_PAGES = ["/login", "/signup"];
+// Future auth callbacks (e.g. /auth/confirm for email links) go in PUBLIC_ROUTES.
 
 export async function proxy(request: NextRequest) {
   const { response, isAuthenticated } = await updateSession(request);
   const { pathname } = request.nextUrl;
 
-  const isProtected = PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
   const isAuthPage = AUTH_PAGES.includes(pathname);
+  const isPublic = isAuthPage || PUBLIC_ROUTES.includes(pathname);
 
-  if (isProtected && !isAuthenticated) {
+  if (!isPublic && !isAuthenticated) {
     return redirectKeepingSession(request, "/login", response);
   }
   if (isAuthPage && isAuthenticated) {
